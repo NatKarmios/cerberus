@@ -45,7 +45,7 @@ let handle parse (token_pos_buffer, lexer) ~offset lexbuf =
     let loc = Cerb_location.point @@ Cerb_position.from_lexing @@ Lexing.lexeme_start_p lexbuf in
     failwith @@ "CPARSER_DRIVER(" ^ Cerb_location.location_to_string loc ^ ")" ^ " ==> " ^ Stdlib.Printexc.to_string exn
 
-let start_pos = function
+let start_pos loc = match Cerb_location.get_loc loc with
   | Cerb_location.Loc_point loc
   | Loc_region (loc, _, _)
   | Loc_regions ((loc, _) :: _, _) -> Some loc
@@ -88,7 +88,7 @@ let parse_loc_string parse (loc, str) =
     lexbuf
 
 let update_enclosing_region payload_region xs =
-  let slash_inclusive_region = match payload_region with
+  let slash_inclusive_region = match Cerb_location.get_loc payload_region with
     | Cerb_location.Loc_region (start_pos, end_pos, cursor) ->
       (* TODO: adjust CERB_MAGIC and EDecl_magic to carry a record:
          { slash_inclusive_region: Cerb_location.t; payload_region: Cerb_location.t } *)

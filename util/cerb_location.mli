@@ -4,7 +4,7 @@ type cursor =
   | PointCursor of Cerb_position.t
   | RegionCursor of Cerb_position.t * Cerb_position.t
 
-type t = private
+type t' = private
   | Loc_unknown
   | Loc_other of string
   | Loc_point of Cerb_position.t
@@ -12,18 +12,24 @@ type t = private
   | Loc_region of Cerb_position.t * Cerb_position.t * cursor
   | Loc_regions of (Cerb_position.t * Cerb_position.t) list * cursor
 
+type t = private CLoc of t' * Int64.t option
+
 val unknown: t
 val is_unknown_location: t -> bool
-val other: string -> t
-val point: Cerb_position.t -> t
-val region: Cerb_position.t * Cerb_position.t -> cursor -> t
-val regions: (Cerb_position.t * Cerb_position.t) list -> cursor -> t
+val other: ?id:int64 -> string -> t
+val point: ?id:int64 -> Cerb_position.t -> t
+val region: ?id:int64 -> Cerb_position.t * Cerb_position.t -> cursor -> t
+val regions: ?id:int64 -> (Cerb_position.t * Cerb_position.t) list -> cursor -> t
 
 val with_cursor: t -> t (* NOTE: useful when pointing to an expanded macro *)
 val with_cursor_from: t -> t -> t
-val bbox: t list -> [ `Bbox of Cerb_position.t * Cerb_position.t | `Other of t ]
-val bbox_location: t list -> t
-val with_regions_and_cursor: t list -> t option -> t
+val bbox: ?id:int64 -> t list -> [ `Bbox of Cerb_position.t * Cerb_position.t | `Other of t ]
+val bbox_location: ?id:int64 -> t list -> t
+val with_regions_and_cursor: ?id:int64 -> t list -> t option -> t
+
+val get_loc : t -> t'
+val get_id : t -> int64 option
+val with_id : t -> int64 -> t
 
 val from_main_file: t -> bool
 val location_to_string: ?charon:bool -> t -> string

@@ -67,3 +67,5 @@ cerb_times.csv
 .LSOverride
 Icon[]
 ._*
+
+.direnv

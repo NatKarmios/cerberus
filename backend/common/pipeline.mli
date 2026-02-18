@@ -50,7 +50,7 @@ val c_frontend:
   (configuration * io_helpers) ->
   (((string, Symbol.sym) Pmap.map * (unit, unit) Core.generic_fun_map) * unit Core.generic_impl) ->
   filename:string ->
-  ( Cabs.translation_unit
+  ( Cabs.translation_unit * Cabs_index.t
   * (Cabs_to_ail_effect.fin_markers_env * GenTypes.genTypeCategory AilSyntax.ail_program)
   , Cerb_location.t * Errors.cause) Exception.exceptM
 
@@ -59,7 +59,7 @@ val c_frontend_and_elaboration:
   (configuration * io_helpers) ->
   (((string, Symbol.sym) Pmap.map * (unit, unit) Core.generic_fun_map) * unit Core.generic_impl) ->
   filename:string ->
-  ( Cabs.translation_unit option
+  ( (Cabs.translation_unit * Cabs_index.t) option
   * (Cabs_to_ail_effect.fin_markers_env * GenTypes.genTypeCategory AilSyntax.ail_program) option
   * unit Core.file
   , Cerb_location.t * Errors.cause) Exception.exceptM

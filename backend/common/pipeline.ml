@@ -181,6 +181,7 @@ let c_frontend ?(cn_init_scope=Cn_desugaring.empty_init) (conf, io) (core_stdlib
   Cerb_fresh.set_digest filename;
   let parse filename file_content =
     C_parser_driver.parse_from_string ~filename file_content >>= fun cabs_tunit ->
+    let cabs_tunit, cabs_index = Cabs_index.index_translation_unit cabs_tunit in
     io.set_progress "CPARS" >>= fun () ->
     io.pass_message "C parsing completed!" >>= fun () ->
     whenM (List.mem Cabs conf.astprints) begin
@@ -188,7 +189,7 @@ let c_frontend ?(cn_init_scope=Cn_desugaring.empty_init) (conf, io) (core_stdlib
     end >>= fun () ->
     whenM (List.mem Cabs conf.pprints) begin
       fun () -> io.warn (fun () -> "TODO: Cabs pprint to yet supported")
-    end >>= fun () -> return cabs_tunit in
+    end >>= fun () -> return (cabs_tunit, cabs_index) in
   (* -- *)
   let mk_pp_program pp fout_opt file =
     let fout_opt = List.assoc_opt Ail conf.ppouts in
@@ -239,14 +240,14 @@ let c_frontend ?(cn_init_scope=Cn_desugaring.empty_init) (conf, io) (core_stdlib
     end >>= fun () -> return ailtau_prog in
   (* -- *)
   io.print_debug 2 (fun () -> "Using the C frontend") >>= fun () ->
-  cpp (conf, io) ~filename    >>= fun file_content            ->
-  parse filename file_content >>= fun cabs_tunit              ->
-  desugar cabs_tunit          >>= fun (markers_env, ail_prog) ->
-  ail_typechecking ail_prog   >>= fun ailtau_prog             ->
-  return (cabs_tunit, (markers_env, ailtau_prog))
+  cpp (conf, io) ~filename    >>= fun file_content             ->
+  parse filename file_content >>= fun (cabs_tunit, cabs_index) ->
+  desugar cabs_tunit          >>= fun (markers_env, ail_prog)  ->
+  ail_typechecking ail_prog   >>= fun ailtau_prog              ->
+  return (cabs_tunit, cabs_index, (markers_env, ailtau_prog))
 
 let c_frontend_and_elaboration ?(cn_init_scope=Cn_desugaring.empty_init) (conf, io) (core_stdlib, core_impl) ~filename =
-  c_frontend ~cn_init_scope (conf, io) (core_stdlib, core_impl) ~filename >>= fun (cabs_tunit, (markers_env, ailtau_prog)) ->
+  c_frontend ~cn_init_scope (conf, io) (core_stdlib, core_impl) ~filename >>= fun (cabs_tunit, cabs_index, (markers_env, ailtau_prog)) ->
   (* NOTE: the elaboration sets the struct/union tag definitions, so to allow the frontend to be
      used more than once, we need to do reset here *)
   (* TODO(someday): find a better way *)
@@ -256,7 +257,7 @@ let c_frontend_and_elaboration ?(cn_init_scope=Cn_desugaring.empty_init) (conf, 
   let core_file = Translation.translate core_stdlib calling_convention core_impl ailtau_prog in
   io.set_progress "ELABO" >>= fun () ->
   io.pass_message "Translation to Core completed!" >>= fun () ->
-  return (Some cabs_tunit, Some (markers_env, ailtau_prog), core_file)
+  return (Some (cabs_tunit, cabs_index), Some (markers_env, ailtau_prog), core_file)
 
 let core_frontend (conf, io) (core_stdlib, core_impl) ~filename =
   Cerb_fresh.set_digest filename;

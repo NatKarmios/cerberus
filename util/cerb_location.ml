@@ -5,7 +5,7 @@ type cursor =
   | PointCursor of Cerb_position.t
   | RegionCursor of Cerb_position.t * Cerb_position.t
 
-type t =
+type t' =
   | Loc_unknown
   | Loc_other of string
   | Loc_point of Cerb_position.t
@@ -13,32 +13,41 @@ type t =
   | Loc_region of Cerb_position.t * Cerb_position.t * cursor
   | Loc_regions of (Cerb_position.t * Cerb_position.t) list * cursor
 
+type t = CLoc of t' * int64 option
 
-let unknown =
-  Loc_unknown
+let map f (CLoc (loc, id)) = CLoc (f loc, id)
+let get f (CLoc (loc, _)) = f loc
+let get_loc (CLoc (loc, _)) = loc
+let get_id (CLoc (_, id)) = id
+let with_id (CLoc (loc, _)) id = CLoc (loc, Some id)
 
-let is_unknown_location = function
+
+let unknown' id =
+  CLoc (Loc_unknown, id)
+let unknown = unknown' None
+
+let is_unknown_location = get @@ function
   | Loc_unknown -> true
   | _ -> false
 
-let other str =
-  Loc_other str
+let other ?id str =
+  CLoc (Loc_other str, id)
 
-let point pos =
-  Loc_point pos
+let point ?id pos =
+  CLoc (Loc_point pos, id)
 
-let region (b, e) cur =
-  Loc_region (b, e, cur)
+let region ?id (b, e) cur =
+  CLoc (Loc_region (b, e, cur), id)
 
-let regions xs cur =
+let regions ?id xs cur =
   match xs with
     | [] ->
         failwith "Cerb_location.region, xs must not be []"
     | _ ->
         (* TODO: need to sort the regions *)
-        Loc_regions (xs, cur)
+        CLoc (Loc_regions (xs, cur), id)
 
-let with_cursor = function
+let with_cursor = map @@ function
   | Loc_unknown
   | Loc_other _
   | Loc_regions ([], NoCursor) ->
@@ -56,40 +65,43 @@ let with_cursor = function
 
 (* [with_cursor_from loc1 loc2] makes a new (region location) with the region from loc1
    and the cursor from loc2 if there is one, otherwise uses the beginning of loc2 as the cursor (if possible) *)
-let with_cursor_from loc1 loc2 =
-  let cursor = match loc2 with
-    | Loc_unknown
-    | Loc_other _ ->
-        NoCursor
-    | Loc_point z ->
-        PointCursor z
-    | Loc_region (start_p, end_p, NoCursor) ->
-        RegionCursor (start_p, end_p)
-    | Loc_region (_, _, cur) ->
-        cur
-    | Loc_regions (_, z) ->
-        (* not putting a cursor because it seems arbitrary to use the first region *)
-        z in
-  match loc1 with
-    | Loc_unknown ->
-        begin match cursor with
-          | NoCursor ->
-              Loc_unknown
-          | PointCursor pos ->
-              Loc_point pos
-          | RegionCursor (b, e) ->
-            Loc_region (b, e, NoCursor)
-        end
-    | Loc_other str ->
-        Loc_other str
-    | Loc_point z ->
-        Loc_region (z, z, cursor)
-    | Loc_region (begin_loc, end_loc, _) ->
-        Loc_region (begin_loc, end_loc, cursor)
-    | Loc_regions (regions, _) ->
-        Loc_regions (regions, cursor)
+let with_cursor_from (CLoc (loc1, id)) (CLoc (loc2, _)) =
+  let loc =
+    let cursor = match loc2 with
+      | Loc_unknown
+      | Loc_other _ ->
+          NoCursor
+      | Loc_point z ->
+          PointCursor z
+      | Loc_region (start_p, end_p, NoCursor) ->
+          RegionCursor (start_p, end_p)
+      | Loc_region (_, _, cur) ->
+          cur
+      | Loc_regions (_, z) ->
+          (* not putting a cursor because it seems arbitrary to use the first region *)
+          z in
+    match loc1 with
+      | Loc_unknown ->
+          begin match cursor with
+            | NoCursor ->
+                Loc_unknown
+            | PointCursor pos ->
+                Loc_point pos
+            | RegionCursor (b, e) ->
+              Loc_region (b, e, NoCursor)
+          end
+      | Loc_other str ->
+          Loc_other str
+      | Loc_point z ->
+          Loc_region (z, z, cursor)
+      | Loc_region (begin_loc, end_loc, _) ->
+          Loc_region (begin_loc, end_loc, cursor)
+      | Loc_regions (regions, _) ->
+          Loc_regions (regions, cursor)
+  in
+  CLoc (loc, id)
 
-let from_main_file = function
+let from_main_file = get @@ function
   | Loc_unknown
   | Loc_other _
   | Loc_regions ([], _) -> false
@@ -117,12 +129,12 @@ let outer_bbox xs =
   ) (b0, e0) xs
 
 
-let bbox = function
+let bbox ?id = function
   | [] ->
-      `Other Loc_unknown
+      `Other (unknown' id)
   | xs ->
       match begin
-        List.fold_left (fun (def_loc, acc) loc ->
+        List.fold_left (fun (def_loc, acc) (CLoc (loc, _)) ->
           match loc with
             | Loc_unknown ->
                 (def_loc, acc)
@@ -138,25 +150,25 @@ let bbox = function
         ) (Loc_unknown, []) xs
       end with
         | (loc, []) ->
-            `Other loc
+            `Other (CLoc (loc, id))
         | (_, xs') ->
             let (b, e) = outer_bbox xs' in
             `Bbox (b, e)
 
-let bbox_location xs =
-  match (bbox xs) with
+let bbox_location ?id xs =
+  match (bbox ?id xs) with
     | `Other loc -> loc
-    | `Bbox (b, e) -> Loc_region (b, e, NoCursor)
+    | `Bbox be -> region ?id be NoCursor
 
 
-let with_regions_and_cursor locs loc_opt =
-  let cursor_opt = match loc_opt with
+let with_regions_and_cursor ?id locs loc_opt =
+  let cursor_opt = match Option.map get_loc loc_opt with
     | Some (Loc_point z) -> PointCursor z
     | Some (Loc_region (_, _, z))
     | Some (Loc_regions (_, z)) -> z
     | _ -> NoCursor
   in
-  let pos_of_region = function
+  let pos_of_region = get @@ function
     | Loc_point p -> Some (p, p)
     | Loc_region (p1, p2, _) -> Some (p1, p2)
     | _ -> None
@@ -167,11 +179,11 @@ let with_regions_and_cursor locs loc_opt =
     | None::_ -> None
   in
   match the [] (List.map pos_of_region locs) with
-  | Some regs -> Loc_regions (regs, cursor_opt)
-  | None -> Loc_unknown
+  | Some regs -> regions regs cursor_opt
+  | None -> unknown' id
 
 
-let to_cartesian_gen get_line loc =
+let to_cartesian_gen get_line (CLoc (loc, _)) =
   let point_of_pos pos = (get_line pos - 1, Cerb_position.column pos - 1) in
   match loc with
     | Loc_point p -> Some (point_of_pos p, point_of_pos p)
@@ -196,7 +208,7 @@ let location_to_string ?(charon=false) loc =
       ""
     else
       z in
-  match loc with
+  match get_loc loc with
     | Loc_unknown ->
         "unknown location"
     | Loc_other str ->
@@ -260,7 +272,7 @@ let print_location loc =
         ^^^ P.parens (print_lex b)
         ^^^ P.parens (print_lex e)
   in
-  match loc with
+  match get_loc loc with
     | Loc_unknown ->
         !^"Cerb_location.unknown"
     | Loc_other str ->
@@ -283,7 +295,7 @@ let to_json loc =
   let of_pos p =
     `Assoc [("line", `Int (Cerb_position.line p - 1));
             ("ch", `Int (Cerb_position.column p - 1))] in
-  match loc with
+  match get_loc loc with
     | Loc_unknown ->
         `Null
     | Loc_other _str ->
@@ -333,7 +345,7 @@ let pp_location =
         !^ (ansi_format ~err:true [Yellow] start_p_str) ^^ P.comma ^^^
         !^ (ansi_format ~err:true [Yellow] end_p_str)
       ) ^^ !^ (ansi_format ~err:true [Yellow] (mk_cursor_str ())) in
-  match loc with
+  match get_loc loc with
     | Loc_unknown ->
         P.angles !^ (ansi_format ~err:true [Yellow] "unknown location")
     | Loc_other str ->
@@ -410,7 +422,7 @@ let string_at_line fname lnum cpos =
       None
 
 
-let head_pos_of_location = function
+let head_pos_of_location = get @@ function
   | Loc_unknown ->
       ( "unknown location "
       , "" )
@@ -477,7 +489,7 @@ let simple_location =
   let string_of_pos pos =
     Printf.sprintf "%d:%d" (Cerb_position.line pos) (Cerb_position.column pos)
   in
-  function
+  get @@ function
   | Loc_unknown -> 
      "<unknown location>"
   | Loc_other str ->
@@ -490,22 +502,22 @@ let simple_location =
      let (start_p, end_p) = List.hd xs in
      Printf.sprintf "<%s--%s>" (string_of_pos start_p) (string_of_pos end_p)
 
-let get_filename = function
+let get_filename = get @@ function
   | Loc_unknown
   | Loc_regions ([], _) ->
       None
   | Loc_other _ ->
       Some "<internal>"
-  | Loc_point pos 
+  | Loc_point pos
   | Loc_region (pos, _, _)
   | Loc_regions ((pos, _) :: _, _) ->
       Some (Cerb_position.file pos)
 
-let is_unknown = function
+let is_unknown = get @@ function
   | Loc_unknown -> true 
   | _ -> false
 
-let is_other = function
+let is_other = get @@ function
   | Loc_other str -> Some str
   | _ -> None
 
@@ -525,7 +537,7 @@ let is_library_location loc =
 
 
 (* following simple_location *)
-let line_numbers = function
+let line_numbers = get @@ function
   | Loc_unknown -> None
   | Loc_other _ -> None
   | Loc_point p -> Some (Cerb_position.line p, Cerb_position.line p)
