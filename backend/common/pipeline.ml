@@ -177,6 +177,29 @@ let cpp (conf, io) ~filename =
         return txt
   end ()
 
+let print_core (conf, io) ~filename core_file =
+  whenM (List.mem Core conf.astprints) begin
+    fun () ->
+      io.run_pp None (Pp_core_ast.pp_file core_file)
+  end >>= fun () ->
+  whenM (List.mem Core conf.pprints) begin
+      fun () ->
+      let fout_opt = List.assoc_opt Core conf.ppouts in
+      let pp_file file =
+        let saved = !Cerb_colour.do_colour in
+        Cerb_colour.do_colour := Unix.isatty Unix.stdout && Option.is_none fout_opt;
+        let ret = (match List.mem Annot conf.ppflags, List.mem Loc conf.ppflags with
+                   | false, false -> Pp_core.Basic.pp_file
+                   | false, true -> Pp_core.WithLocations.pp_file
+                   | true, false -> Pp_core.WithStd.pp_file
+                   | true, true -> Pp_core.WithLocationsAndStd.pp_file
+                  ) file in
+        Cerb_colour.do_colour := saved;
+        ret in
+      io.run_pp fout_opt (pp_file core_file)
+  end >>= fun () ->
+  return core_file
+
 let c_frontend ?(cn_init_scope=Cn_desugaring.empty_init) (conf, io) (core_stdlib, core_impl) ~filename =
   Cerb_fresh.set_digest filename;
   let parse filename file_content =
@@ -257,6 +280,7 @@ let c_frontend_and_elaboration ?(cn_init_scope=Cn_desugaring.empty_init) (conf, 
   let core_file = Translation.translate core_stdlib calling_convention core_impl ailtau_prog in
   io.set_progress "ELABO" >>= fun () ->
   io.pass_message "Translation to Core completed!" >>= fun () ->
+  print_core (conf, io) ~filename core_file >>= fun _ ->
   return (Some (cabs_tunit, cabs_index), Some (markers_env, ailtau_prog), core_file)
 
 let core_frontend (conf, io) (core_stdlib, core_impl) ~filename =
@@ -528,29 +552,6 @@ let typed_core_passes (conf, io) core_file =
     else
       typed_core_file' in
   return (untype_file typed_core_file'', typed_core_file'')
-
-let print_core (conf, io) ~filename core_file =
-  whenM (List.mem Core conf.astprints) begin
-    fun () ->
-      io.run_pp None (Pp_core_ast.pp_file core_file)
-  end >>= fun () ->
-  whenM (List.mem Core conf.pprints) begin
-      fun () ->
-      let fout_opt = List.assoc_opt Core conf.ppouts in
-      let pp_file file =
-        let saved = !Cerb_colour.do_colour in
-        Cerb_colour.do_colour := Unix.isatty Unix.stdout && Option.is_none fout_opt;
-        let ret = (match List.mem Annot conf.ppflags, List.mem Loc conf.ppflags with
-                   | false, false -> Pp_core.Basic.pp_file
-                   | false, true -> Pp_core.WithLocations.pp_file
-                   | true, false -> Pp_core.WithStd.pp_file
-                   | true, true -> Pp_core.WithLocationsAndStd.pp_file
-                  ) file in
-        Cerb_colour.do_colour := saved;
-        ret in
-      io.run_pp fout_opt (pp_file core_file)
-  end >>= fun () ->
-  return core_file
 
 let core_passes (conf, io) ~filename core_file =
   (* If using the switch making load() returning unspecified value undefined, then
